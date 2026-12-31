@@ -1,17 +1,21 @@
 // cap_mac.js — runs on a real macOS GitHub Actions runner.
-// Opens m.ceair.com flight list, triggers the captcha, waits for FeiLin Log2,
-// saves InitCaptchaV2 response + Log2 post body + HAR into ./out
-const { chromium } = require('playwright');
+// usage: node cap_mac.js [chromium|webkit]
+const pw = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
+const BTYPE = process.argv[2] || 'chromium'; // chromium | webkit
+const engine = BTYPE === 'webkit' ? pw.webkit : pw.chromium;
+
 (async () => {
   fs.mkdirSync('out', { recursive: true });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await engine.launch({ headless: true });
+  console.log('BROWSER', BTYPE, await browser.version());
   const context = await browser.newContext({
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
-    recordHar: { path: path.join('out', 'mac-mu-capture.har') },
+    viewport: { width: 1510, height: 865 },
+    recordHar: { path: path.join('out', 'mac-mu-capture-' + BTYPE + '.har') },
   });
   const page = await context.newPage();
 
@@ -21,11 +25,15 @@ const path = require('path');
 
   page.on('request', (req) => {
     const pd = req.postData() || '';
+    const u = req.url();
     if (pd.includes('Action=Log2')) {
       log2Post = pd;
       console.log('GOT Log2 post len', pd.length);
     }
-    if (/captcha/.test(req.url())) reqs.push(req.method() + ' ' + req.url());
+    if (/captcha/i.test(u)) {
+      reqs.push(req.method() + ' ' + u);
+      console.log('CAPTCHA REQ', req.method(), u.slice(0, 150));
+    }
   });
   page.on('response', async (resp) => {
     try {
@@ -41,24 +49,44 @@ const path = require('path');
   });
 
   await page.goto('https://m.ceair.com/mapp/reserve/flightList', { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForTimeout(5000);
-  console.log('URL', page.url());
+  await page.waitForTimeout(8000);
+  console.log('URL', page.url(), 'TITLE', await page.title());
 
-  // 触发验证码：沿用 cdp_mu_mac_capture.py 的选择器，再兜底点“搜索”
-  const btn = page.locator('.search-btn, [class*="search-btn"]').first();
-  if (await btn.count()) {
-    await btn.click({ force: true }).catch((e) => console.log('click1', e.message));
-  } else {
-    await page.getByText('搜索').first().click({ timeout: 5000 }).catch((e) => console.log('click2', e.message));
+  const cands = await page.evaluate(() => {
+    const out = [];
+    const els = Array.from(document.querySelectorAll('button, a, div, span'));
+    for (const e of els) {
+      const t = (e.innerText || '').trim();
+      const r = e.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && t.length > 0 && t.length < 12 && (/搜索|查询/.test(t) || /search/i.test(String(e.className)))) {
+        out.push({ tag: e.tagName, cls: String(e.className).slice(0, 60), txt: t, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+      }
+    }
+    return out.slice(0, 20);
+  });
+  console.log('CANDS', JSON.stringify(cands));
+
+  let clicked = null;
+  const sb = page.locator('.search-btn, [class*="search-btn"], [class*="searchBtn"], [class*="search_btn"]').first();
+  if (await sb.count()) {
+    await sb.click({ force: true, timeout: 5000 }).then(() => { clicked = 'selector'; }).catch((e) => console.log('click1', e.message));
+  }
+  if (!clicked && cands.length) {
+    const c = cands.find((x) => /搜索|查询/.test(x.txt)) || cands[0];
+    await page.mouse.click(c.x + c.w / 2, c.y + c.h / 2).then(() => { clicked = 'coord'; }).catch((e) => console.log('click2', e.message));
   }
 
   for (let i = 0; i < 60 && !log2Post; i++) await page.waitForTimeout(500);
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: path.join('out', 'page.png') }).catch(() => {});
 
-  fs.writeFileSync(path.join('out', 'capture.json'), JSON.stringify({
+  await page.screenshot({ path: path.join('out', 'page-' + BTYPE + '.png'), fullPage: false }).catch(() => {});
+  const txt = await page.evaluate(() => document.body ? document.body.innerText : '').catch(() => '');
+  fs.writeFileSync(path.join('out', 'page-' + BTYPE + '.txt'), String(txt).slice(0, 20000));
+  fs.writeFileSync(path.join('out', 'capture-' + BTYPE + '.json'), JSON.stringify({
     init: initBody ? JSON.parse(initBody) : null,
     log2_post: log2Post,
+    clicked,
+    cands,
     urls: reqs.slice(-40),
   }, null, 1));
   await context.close();
