@@ -3,7 +3,7 @@
 //   格式1: 'http://user:pass@host:port'
 //   格式2: 'host:port:user:pass'
 //   留空 '' 则不走代理
-const PROXY = '';
+const PROXY = 'http://107:107@222.105.47.142:10027';
 
 const pw = require('playwright');
 const fs = require('fs');
@@ -31,7 +31,16 @@ function parseProxy(s) {
 
 (async () => {
   fs.mkdirSync('out', { recursive: true });
-  const proxy = parseProxy(PROXY);
+  let proxy = parseProxy(PROXY);
+  if (!proxy && process.env.PROXY_KEY) {
+    // 静态 PROXY 为空时，在任务内即时取一个新代理（避开 10 分钟时效/排队过期）
+    try {
+      const j = await (await fetch('https://share.proxy.qg.net/get?key=' + process.env.PROXY_KEY)).json();
+      const server = j.data[0].server;
+      proxy = { server: 'http://' + server, username: process.env.PROXY_USER, password: process.env.PROXY_PWD };
+      console.log('PROXY(fresh)', server);
+    } catch (e) { console.log('proxy fetch fail', e.message); }
+  }
   console.log('PROXY', proxy ? proxy.server : 'none');
 
   let browser;
@@ -85,6 +94,16 @@ function parseProxy(s) {
           console.log('GOT InitCaptchaV2 resp len', t.length);
         }
       }
+      // WAF 挑战页（aliyunCaptcha / 19x5u7lo）是作为 XHR HTML 回来的，站点自己不会执行它的脚本
+      // -> 用 setContent 把它当整页加载，让内嵌的 aliyunCaptcha/FeiLin 真正跑起来
+      const ct = (resp.headers()['content-type'] || '');
+      if (ct.includes('text/html') && /\/m-base\/|shopping/.test(u)) {
+        const th = await resp.text();
+        if (th.includes('aliyun_waf_') || th.includes('aliyunCaptcha')) {
+          console.log('WAF CHALLENGE HTML', th.length, '-> page.setContent');
+          await page.setContent(th, { waitUntil: 'domcontentloaded' }).catch((e) => console.log('setContent err', e.message));
+        }
+      }
     } catch (e) {}
   });
 
@@ -94,7 +113,7 @@ function parseProxy(s) {
   await page.waitForTimeout(8000);
   console.log('URL', page.url(), 'TITLE', await page.title());
 
-  for (let i = 0; i < 60 && !log2Post; i++) await page.waitForTimeout(500);
+  for (let i = 0; i < 120 && !log2Post; i++) await page.waitForTimeout(500);
   await page.waitForTimeout(2000);
 
   await page.screenshot({ path: path.join('out', 'page-' + BTYPE + '.png'), fullPage: false }).catch(() => {});
