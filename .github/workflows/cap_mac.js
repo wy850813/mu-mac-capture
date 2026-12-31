@@ -66,6 +66,24 @@ function parseProxy(s) {
     proxy,
     recordHar: { path: path.join('out', 'mac-mu-capture-' + BTYPE + '.har') },
   });
+  // alicdn 走这个代理会 ERR_CONNECTION_CLOSED -> 用 route 直接抓（不走代理）再 fulfill
+  await context.route('**/*', async (route) => {
+    const u = route.request().url();
+    if (!/alicdn\.com/.test(u)) return route.continue();
+    try {
+      const r = await fetch(u); // Node 20 全局 fetch，直接出口
+      const buf = Buffer.from(await r.arrayBuffer());
+      console.log('DIRECT alicdn', r.status, buf.length, u.slice(0, 90));
+      await route.fulfill({
+        status: r.status,
+        headers: { 'content-type': r.headers.get('content-type') || 'application/javascript; charset=utf-8', 'access-control-allow-origin': '*' },
+        body: buf,
+      });
+    } catch (e) {
+      console.log('alicdn direct fail', e.message);
+      await route.continue();
+    }
+  });
   const page = await context.newPage();
   page.on('console', (m) => { const t = m.text(); if (t && t.length < 500) console.log('CONSOLE', m.type(), t.slice(0, 300)); });
   page.on('pageerror', (e) => console.log('PAGEERROR', String(e).slice(0, 300)));
