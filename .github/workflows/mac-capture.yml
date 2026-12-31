@@ -6,6 +6,10 @@ on:
 jobs:
   capture:
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
 
@@ -13,16 +17,16 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install Playwright Chromium
+      - name: Install Playwright ${{ matrix.browser }}
         run: |
           npm init -y
           npm i playwright@latest
-          npx playwright install chromium
+          npx playwright install ${{ matrix.browser }}
 
-      - name: Run capture
-        run: node .github/workflows/cap_mac.js
+      - name: Run capture (${{ matrix.browser }})
+        run: node .github/workflows/cap_mac.js ${{ matrix.browser }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-mu-capture
+          name: mac-mu-capture-${{ matrix.browser }}
           path: out/
