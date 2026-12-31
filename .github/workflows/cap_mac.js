@@ -3,7 +3,7 @@
 //   格式1: 'http://user:pass@host:port'
 //   格式2: 'host:port:user:pass'
 //   留空 '' 则不走代理
-const PROXY = 'http://DANZ721F:D8F9C5843A5C@103.225.86.27:11409';
+const PROXY = 'http://MOZH86YS:06DBC22C85B4@103.225.86.27:19619';
 
 const pw = require('playwright');
 const fs = require('fs');
