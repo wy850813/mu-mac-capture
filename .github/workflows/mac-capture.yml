@@ -20,7 +20,7 @@ jobs:
           npx playwright install chromium
 
       - name: Run capture
-        run: node cap_mac.js
+        run: node .github/workflows/cap_mac.js
 
       - uses: actions/upload-artifact@v4
         with:
