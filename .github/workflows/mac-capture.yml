@@ -1,0 +1,28 @@
+name: mac-capture
+
+on:
+  workflow_dispatch:
+
+jobs:
+  capture:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y
+          npm i playwright@latest
+          npx playwright install chromium
+
+      - name: Run capture
+        run: node cap_mac.js
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-mu-capture
+          path: out/
