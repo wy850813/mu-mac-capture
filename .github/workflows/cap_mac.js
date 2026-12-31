@@ -67,6 +67,8 @@ function parseProxy(s) {
     recordHar: { path: path.join('out', 'mac-mu-capture-' + BTYPE + '.har') },
   });
   const page = await context.newPage();
+  page.on('console', (m) => { const t = m.text(); if (t && t.length < 500) console.log('CONSOLE', m.type(), t.slice(0, 300)); });
+  page.on('pageerror', (e) => console.log('PAGEERROR', String(e).slice(0, 300)));
 
   let initBody = null;
   let log2Post = null;
